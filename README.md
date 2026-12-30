@@ -1,20 +1,20 @@
-# Post-Quantum Cryptography (PQC) Learning Lab
+My Post-Quantum Cryptography (PQC) Learning Journey
+A six-module personal study log and lab journal for working through the quantum threat to public-key cryptography, lattice math, NIST PQC standards, hybrid TLS 1.3, and enterprise migration.
 
-A practical, six-module course for exploring the quantum threat to public-key cryptography, the mathematics behind post-quantum cryptography, standardized PQC algorithms, hybrid TLS, and enterprise migration.
+Safety & scope guardrails: The scripts in Modules 1–2 (toy_dh.py, toy_lwe.py) are intentionally broken/toy examples—I will never use them to protect real data. Modules 3–5 use OpenSSL 3.5+ standardized implementations, and I will only run packet captures and TLS labs on systems and networks I own or am authorized to test.
 
-> **Safety and scope:** The toy cryptography in Modules 1–2 is intentionally insecure and exists only to demonstrate mathematical ideas. Never use it to protect data. Use OpenSSL's standardized implementations for Modules 3–5. Run network labs only on systems and networks you own or are authorized to test.
+What I'm Building Toward
+Explain why RSA, finite-field Diffie–Hellman, and ECC break under a sufficiently capable fault-tolerant quantum computer, and contrast Shor's vs. Grover's algorithms.
 
-## Learning outcomes
+Build intuition with discrete logs and a small Learning With Errors (LWE) system.
 
-By completing this repository, you should be able to:
+Run ML-KEM (FIPS 203) keygen, encapsulation, decapsulation, and implicit rejection checks.
 
-- Explain why RSA, finite-field Diffie–Hellman, and elliptic-curve cryptography are vulnerable to a sufficiently capable fault-tolerant quantum computer.
-- Explain the different effects of Shor's and Grover's algorithms.
-- Experiment with discrete logarithms and a small Learning With Errors (LWE) system.
-- Generate and use ML-KEM keys, encapsulate and decapsulate a shared secret, and understand implicit rejection.
-- Sign and verify data using ML-DSA, SLH-DSA, and Ed25519.
-- Compare classical X25519 TLS 1.3 with the X25519MLKEM768 hybrid group.
-- Build a prioritized PQC migration plan and an interoperability test matrix.
+Compare ML-DSA (FIPS 204), SLH-DSA (FIPS 205), and Ed25519 signing/verification sizes and timings.
+
+Benchmark classical X25519 vs. X25519MLKEM768 in TLS 1.3 and inspect the handshakes in Wireshark.
+
+Draft a prioritized PQC migration plan, CBOM approach, and interoperability/rollback matrix.
 
 ## Prerequisites
 
@@ -54,23 +54,6 @@ pqc-learning-lab/
 
 ## 0. Setup
 
-### Linux / macOS
-
-```bash
-git clone <YOUR-REPOSITORY-URL>
-cd pqc-learning-lab
-
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-
-python --version
-openssl version -a
-openssl list -kem-algorithms
-openssl list -signature-algorithms
-```
-
 On Windows PowerShell, activate the environment with:
 
 ```powershell
@@ -84,9 +67,8 @@ OpenSSL installations vary by operating system and package source. If `ML-KEM-76
 
 Create an output directory:
 
-```bash
-mkdir -p outputs
-```
+mkdir outputs
+
 
 ## 1. Classical cryptography and the quantum threat
 
@@ -117,10 +99,37 @@ The script:
 
 **Experiment:** Change the modulus and private exponents. Record the search-space size and runtime. Do not interpret a few seconds of toy brute force as a meaningful estimate of real-world cryptographic security.
 
+Parameters: p=23, g=5
+Alice public A = 8
+Bob public B   = 19
+Shared secrets match: True
+Alice private exponent: 6
+Brute-force recovered exponent: 6
+Brute-force elapsed: 0.000012 seconds
+
+Parameters: p=10007, g=5
+Alice public A = 4873
+Bob public B   = 5124
+Shared secrets match: True
+Alice private exponent: 1234
+Brute-force recovered exponent: 1234
+Brute-force elapsed: 0.000792 seconds
+
 **Questions**
 - Why can an observer compute the public values but not efficiently recover the exponents for appropriately sized real parameters using known classical algorithms?
+
+from the equation and above result, A = g^a mod p, the time used to brute force the A value from both cases is not long even though the p & g value increased a lot, however, to find out the a value will need much more time.
+
+
 - What information does the shared secret depend on?
+
+S = g^ab mod p = B^a mod p = A^b mod p
+
+from the equation above, Alice got the secret key a, public value B and the public parameters (p,q)
+
 - Why does Shor's algorithm change the long-term security picture?
+
+using the quantum computing, the Shor is not using brute force method, instead, this theory can find out the private exponent much faster.
 
 ## 2. Mathematical foundations of PQC
 
@@ -148,10 +157,49 @@ It also tries a bounded brute-force search for small dimensions. The search is d
 
 **Experiment:** Vary `n`, `m`, `q`, and the error bound in the script. Observe how dimension, sample count, and noise affect recovery. These experiments are intuition-building only, not security estimates.
 
+q=11, m=8, n=3
+A =
+ [[ 9  1  0]
+ [ 7  4  5]
+ [ 0  4  7]
+ [ 3  9  8]
+ [ 7  9  7]
+ [ 1  9  7]
+ [ 1  3  1]
+ [10  8 10]]
+Secret s = [3 6 6]
+
+Noiseless system
+Recovered secret: [3 6 6]
+Exact recovery: True
+
+Noisy system
+Small error vector e = [ 1 -1  0  0  1  0  0  0]
+b_noisy = [1 8 0 1 8 0 5 6]
+A solver that assumes e=0 returns: None
+Returned vector equals true secret: False
+
+Interpretation: the clean system is ordinary modular linear algebra.
+Noise invalidates that simple equation. This tiny brute-force experiment
+is not a security benchmark and may have accidental alternate solutions.
+
 **Questions**
 - Why does a small error make the system harder than ordinary linear algebra?
+
+it cant solve the secret by using the linear equation when adding the error to the result.
+
 - Why do real LWE-based schemes need carefully selected parameters and distributions?
+
+Too much error will help to recover the answer. Too less error will easier to guess.
+
 - What efficiency benefits and proof considerations arise from ring/module structure?
+
+In basic LWE, to keep hackers out, we need a huge grid (A) of completely random numbers—say, 768 rows by 768 columns.
+• That is 589,824 separate numbers you have to store, send over the internet, and multiply one by one.
+
+Ring only send the 1-line recipe.
+
+By combining multiple ring formulas into a small grid (like a 3×3 matrix of polynomials), Module-LWE hides that pure ring symmetry while keeping the tiny ~1 KB key size and fast NTT speed.
 
 ## 3. Post-quantum key establishment: ML-KEM
 
